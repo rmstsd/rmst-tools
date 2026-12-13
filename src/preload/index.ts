@@ -28,11 +28,6 @@ const api = {
     ipcRenderer.on('Quick_Input_Key', listener)
     return () => ipcRenderer.removeListener('Quick_Input_Key', listener)
   },
-  onShowQrCode(callback: (value: string) => void): EventUnsubscribe {
-    const listener = (_event: IpcRendererEvent, value: string): void => callback(value)
-    ipcRenderer.on('Show_Qrcode', listener)
-    return () => ipcRenderer.removeListener('Show_Qrcode', listener)
-  },
   onUpdateDownload(callback: (event: DownloadEvent) => void): EventUnsubscribe {
     const listener = (_event: IpcRendererEvent, payload: DownloadEvent): void => callback(payload)
     ipcRenderer.on('Update_Download_Event', listener)

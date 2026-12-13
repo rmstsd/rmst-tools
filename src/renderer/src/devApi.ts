@@ -38,9 +38,6 @@ export function installDevApiFallback(): void {
     onQuickInputKey() {
       return () => undefined
     },
-    onShowQrCode() {
-      return () => undefined
-    },
     onUpdateDownload() {
       return () => undefined
     }

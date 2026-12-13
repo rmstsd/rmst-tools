@@ -190,16 +190,6 @@ export function cleanupSelectionHook(): void {
   selectionHook = null
 }
 
-export async function showQrCodeFromSelection(): Promise<void> {
-  const text = await getSelectedText()
-  if (!text) {
-    return
-  }
-
-  const settingWindow = openManagedWindow('setting')
-  settingWindow.webContents.send('Show_Qrcode', text)
-}
-
 export async function openExplorerFromSelection(): Promise<void> {
   const text = await getSelectedText()
   if (text) {

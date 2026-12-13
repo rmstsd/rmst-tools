@@ -11,7 +11,7 @@ import {
   quitApp,
   cleanupQuickInputKeyboard
 } from './windows'
-import { cleanupSelectionHook, openExplorerFromSelection, showQrCodeFromSelection } from './system'
+import { cleanupSelectionHook, openExplorerFromSelection } from './system'
 import onBrowserWindowCreated from './onBrowserWindowCreated'
 import { cleanupCaretHelper } from './koff'
 import { startWindowsVolumeListener, stopWindowsVolumeListener } from './loudness-listener'
@@ -69,21 +69,26 @@ app.on('window-all-closed', () => {
 })
 
 function registerGlobalShortcuts() {
-  globalShortcut.register('Alt+Space', () => {
+  registerGlobalShortcut('Alt+Space', () => {
     toggleOpenFolderWindow()
   })
 
-  globalShortcut.register('Alt+V', () => {
-    toggleQuickInputWindow()
+  registerGlobalShortcut('Alt+V', () => {
+    toggleQuickInputWindow().catch(error => console.error('[shortcut:Alt+V]', error))
   })
 
-  globalShortcut.register('Alt+R', () => {
-    showQrCodeFromSelection()
-  })
-
-  globalShortcut.register('Alt+E', () => {
+  registerGlobalShortcut('Alt+E', () => {
     openExplorerFromSelection()
   })
+}
+
+function registerGlobalShortcut(accelerator: string, callback: () => void): void {
+  if (!globalShortcut.register(accelerator, callback)) {
+    console.error(`[global-shortcut] 注册失败: ${accelerator}，可能已被其他程序占用`)
+    return
+  }
+
+  console.log(`[global-shortcut] 已注册: ${accelerator}`)
 }
 
 process.on('SIGTERM', () => {
