@@ -612,13 +612,13 @@ const ClientToScreen = user32?.func('int __stdcall ClientToScreen(void *hWnd, _I
 const GetLastError = kernel32?.func('uint32 __stdcall GetLastError()')
 
 export async function getGlobalCaretRect(): Promise<CaretRect | null> {
-  const uiaRect = await getUiaCaretRect()
+  const win32Rect = getWin32CaretRect()
 
-  if (uiaRect) {
-    return uiaRect
+  if (win32Rect) {
+    return win32Rect
   }
 
-  return getWin32CaretRect()
+  return getUiaCaretRect()
 }
 
 export function warmUpCaretHelper(): void {

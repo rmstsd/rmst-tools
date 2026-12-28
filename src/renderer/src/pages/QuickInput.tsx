@@ -8,12 +8,25 @@ import './QuickInput.less'
 
 export default function QuickInput(): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null)
+  const notesLoadedAtRef = useRef<number | null>(null)
   const [notes, setNotes] = useState<string[]>([])
   const [selectedIndex, setSelectedIndex] = useState(0)
 
   const updateData = async () => {
-    const data = await invoke<SettingData>('Get_Setting')
-    setNotes(data.notes ?? [])
+    const startedAt = performance.now()
+
+    try {
+      const data = await invoke<SettingData>('Get_Setting')
+      const nextNotes = data.notes ?? []
+      notesLoadedAtRef.current = performance.now()
+      setNotes(nextNotes)
+      console.info('[quick-input] notes received', {
+        count: nextNotes.length,
+        durationMs: Math.round(performance.now() - startedAt)
+      })
+    } catch (error) {
+      console.error('[quick-input] failed to load notes', error)
+    }
   }
 
   useEffect(() => {
@@ -32,7 +45,15 @@ export default function QuickInput(): React.JSX.Element {
 
   useEffect(() => {
     setSelectedIndex(index => Math.min(index, Math.max(notes.length - 1, 0)))
-  }, [notes.length])
+
+    if (notesLoadedAtRef.current !== null) {
+      console.info('[quick-input] notes rendered', {
+        count: notes.length,
+        durationMs: Math.round(performance.now() - notesLoadedAtRef.current)
+      })
+      notesLoadedAtRef.current = null
+    }
+  }, [notes])
 
   useEffect(() => {
     return window.api.onQuickInputKey(key => {

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import type { BrowserWindowConstructorOptions, WebContents } from 'electron'
 import { is } from '@electron-toolkit/utils'
+import logger from 'electron-log'
 import { join } from 'node:path'
 import icon from '../../resources/icon.png?asset'
 import devIcon from '../../resources/icon-dev.png?asset'
@@ -16,6 +17,8 @@ let tray: Tray | null = null
 let trayContextMenu: Menu | null = null
 let allowClose = false
 let quickInputAnchorRect: Electron.Rectangle | null = null
+let quickInputToggleQueue: Promise<void> = Promise.resolve()
+let quickInputKeyboardListening = false
 const quickInputKeyboard = new GlobalKeyboardListener()
 const quickInputKeyboardListener = (event: IGlobalKeyEvent): boolean => {
   if (event.state !== 'DOWN') {
@@ -160,27 +163,68 @@ export function toggleOpenFolderWindow(): void {
   window.focus()
 }
 
-export async function toggleQuickInputWindow(): Promise<void> {
-  const window = mustGetWindow('quickInput')
+export function toggleQuickInputWindow(): Promise<void> {
+  const requestedAt = performance.now()
+  logger.info('[quick-input] toggle requested')
 
-  if (window.isVisible()) {
-    hideWindowByKey('quickInput')
-    return
-  }
+  const togglePromise = quickInputToggleQueue.then(async () => {
+    const startedAt = performance.now()
+    const window = mustGetWindow('quickInput')
+    logger.info('[quick-input] toggle started', {
+      queueDelayMs: Math.round(startedAt - requestedAt),
+      visible: window.isVisible()
+    })
 
-  await positionQuickInputWindow(window)
-  window.setAlwaysOnTop(true)
-  window.show()
-  startQuickInputKeyboard()
+    if (window.isVisible()) {
+      hideWindowByKey('quickInput')
+      logger.info('[quick-input] window hidden', { durationMs: Math.round(performance.now() - startedAt) })
+      return
+    }
+
+    const positionStartedAt = performance.now()
+    await positionQuickInputWindow(window)
+    if (window.isDestroyed()) {
+      logger.warn('[quick-input] window was destroyed while positioning')
+      return
+    }
+
+    const positionDurationMs = Math.round(performance.now() - positionStartedAt)
+    window.setAlwaysOnTop(true)
+    window.show()
+    startQuickInputKeyboard()
+    logger.info('[quick-input] window shown', {
+      positionDurationMs,
+      totalDurationMs: Math.round(performance.now() - startedAt)
+    })
+  })
+
+  togglePromise.catch(error => {
+    logger.error('[quick-input] toggle failed', error)
+  })
+
+  quickInputToggleQueue = togglePromise.catch(() => undefined)
+  return togglePromise
 }
 
 function startQuickInputKeyboard(): void {
+  if (quickInputKeyboardListening) {
+    return
+  }
+
+  quickInputKeyboardListening = true
   quickInputKeyboard.addListener(quickInputKeyboardListener).catch(error => {
+    quickInputKeyboardListening = false
+    quickInputKeyboard.removeListener(quickInputKeyboardListener)
     console.error('[quick-input-keyboard]', error)
   })
 }
 
 function stopQuickInputKeyboard(): void {
+  if (!quickInputKeyboardListening) {
+    return
+  }
+
+  quickInputKeyboardListening = false
   quickInputKeyboard.removeListener(quickInputKeyboardListener)
 }
 
@@ -255,6 +299,54 @@ function createManagedWindow(key: ManagedWindowKey, options: BrowserWindowConstr
 
   managedWindows.set(key, window)
   loadManagedRoute(window, key)
+
+  window.on('unresponsive', () => {
+    logger.error('[window] unresponsive', { key })
+  })
+
+  window.on('responsive', () => {
+    logger.info('[window] responsive', { key })
+  })
+
+  window.webContents.on('render-process-gone', (_event, details) => {
+    logger.error('[window] renderer process gone', { key, ...details })
+  })
+
+  if (key === 'quickInput') {
+    window.webContents.on('did-finish-load', () => {
+      logger.info('[quick-input] renderer loaded')
+    })
+
+    window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      logger.error('[quick-input] renderer load failed', {
+        errorCode,
+        errorDescription,
+        validatedURL,
+        isMainFrame
+      })
+    })
+
+    window.webContents.on('console-message', details => {
+      if (details.level === 'info' && details.message.startsWith('[quick-input]')) {
+        logger.info(details.message, {
+          sourceId: details.sourceId,
+          lineNumber: details.lineNumber
+        })
+      } else if (details.level === 'warning') {
+        logger.warn('[quick-input] renderer warning', {
+          message: details.message,
+          sourceId: details.sourceId,
+          lineNumber: details.lineNumber
+        })
+      } else if (details.level === 'error') {
+        logger.error('[quick-input] renderer error', {
+          message: details.message,
+          sourceId: details.sourceId,
+          lineNumber: details.lineNumber
+        })
+      }
+    })
+  }
 
   window.on('close', event => {
     if (allowClose) {

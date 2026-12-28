@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, shell } from 'electron'
-import { Key, keyboard } from '@nut-tree-fork/nut-js'
+import { Key, keyboard, providerRegistry } from '@nut-tree-fork/nut-js'
+import logger from 'electron-log'
 import { resolveEnvPath } from 'env-path-resolver'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -12,6 +13,7 @@ import type { NamesTree, SettingData } from './types'
 import { getManagedWindow, hideWindowByKey, openManagedWindow } from './windows'
 
 keyboard.config.autoDelayMs = 0
+providerRegistry.getKeyboard().setKeyboardDelay(0)
 
 const execFileAsync = promisify(execFile)
 let selectionHook: SelectionHookInstance | null = null
@@ -174,9 +176,34 @@ export async function killPort(port: number): Promise<boolean> {
 }
 
 export async function copyAndPaste(content: string): Promise<void> {
+  const startedAt = performance.now()
   clipboard.writeText(content)
+  const clipboardDurationMs = Math.round(performance.now() - startedAt)
+
+  const hideStartedAt = performance.now()
   hideWindowByKey('quickInput')
-  await sendKeys(Key.V)
+  const hideDurationMs = Math.round(performance.now() - hideStartedAt)
+
+  try {
+    const keyStartedAt = performance.now()
+    await sendKeys(Key.V)
+    logger.info('[quick-input] paste completed', {
+      contentLength: content.length,
+      clipboardDurationMs,
+      hideDurationMs,
+      keyDurationMs: Math.round(performance.now() - keyStartedAt),
+      totalDurationMs: Math.round(performance.now() - startedAt)
+    })
+  } catch (error) {
+    logger.error('[quick-input] paste failed', {
+      contentLength: content.length,
+      clipboardDurationMs,
+      hideDurationMs,
+      totalDurationMs: Math.round(performance.now() - startedAt),
+      error
+    })
+    throw error
+  }
 }
 
 export async function getSelectedText(): Promise<string> {
@@ -238,10 +265,5 @@ function getSelectionHook(): SelectionHookInstance {
 
 async function sendKeys(key: Key): Promise<void> {
   const modifierKey = process.platform === 'darwin' ? Key.LeftSuper : Key.LeftControl
-
-  await keyboard.pressKey(modifierKey, key)
-  try {
-  } finally {
-    await keyboard.releaseKey(modifierKey, key)
-  }
+  await keyboard.type(modifierKey, key)
 }
